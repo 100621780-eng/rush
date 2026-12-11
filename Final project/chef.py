@@ -1,88 +1,118 @@
-from constants import X_DIMENSION_OF_KITCHEN
-
-TILE_SIZE = 16
-BOARD_TOP_Y = 32  # El service board ocupa los primeros 32 px (192x32)
+from chef_actions import ChefActions
+from constants import (
+    CHEF_SPRITE_SIZE,
+    UPPER_CHEF_Y_LIMITS,
+    LOWER_CHEF_Y_LIMITS,
+    UPPER_CHEF_EMPTY_HANDS_BACK,
+    UPPER_CHEF_EMPTY_HANDS_FRONT,
+    UPPER_CHEF_EMPTY_DISH_BACK,
+    UPPER_CHEF_EMPTY_DISH_FRONT,
+    UPPER_CHEF_GAZPACHO_BACK,
+    UPPER_CHEF_GAZPACHO_FRONT,
+    UPPER_CHEF_TORTILLA_BACK,
+    UPPER_CHEF_TORTILLA_FRONT,
+    UPPER_CHEF_EGGS_CHORIZO_BACK,
+    UPPER_CHEF_EGGS_CHORIZO_FRONT,
+    LOWER_CHEF_EMPTY_HANDS_BACK,
+    LOWER_CHEF_EMPTY_HANDS_FRONT,
+    LOWER_CHEF_EMPTY_DISH_BACK,
+    LOWER_CHEF_EMPTY_DISH_FRONT,
+    LOWER_CHEF_GAZPACHO_BACK,
+    LOWER_CHEF_GAZPACHO_FRONT,
+    LOWER_CHEF_TORTILLA_BACK,
+    LOWER_CHEF_TORTILLA_FRONT,
+    LOWER_CHEF_EGGS_CHORIZO_BACK,
+    LOWER_CHEF_EGGS_CHORIZO_FRONT,
+    UPPER_CHEF_INGREDIENT_SPRITES,
+    LOWER_CHEF_INGREDIENT_SPRITES,
+)
 
 
 class Chef:
-    """Representa a uno de los chefs de la cocina y su estado."""
+    TILE_SIZE = CHEF_SPRITE_SIZE
+    BOARD_TOP_Y = 32
+    SPRITE_SIZE = CHEF_SPRITE_SIZE
+
+    CHEF_SPRITES = {
+        "upper": {
+            ("empty", "up"): UPPER_CHEF_EMPTY_HANDS_BACK,
+            ("empty", "down"): UPPER_CHEF_EMPTY_HANDS_FRONT,
+            ("dish", "up"): UPPER_CHEF_EMPTY_DISH_BACK,
+            ("dish", "down"): UPPER_CHEF_EMPTY_DISH_FRONT,
+            ("gazpacho", "up"): UPPER_CHEF_GAZPACHO_BACK,
+            ("gazpacho", "down"): UPPER_CHEF_GAZPACHO_FRONT,
+            ("tortilla", "up"): UPPER_CHEF_TORTILLA_BACK,
+            ("tortilla", "down"): UPPER_CHEF_TORTILLA_FRONT,
+            ("eggs_chorizo", "up"): UPPER_CHEF_EGGS_CHORIZO_BACK,
+            ("eggs_chorizo", "down"): UPPER_CHEF_EGGS_CHORIZO_FRONT,
+        },
+        "lower": {
+            ("empty", "up"): LOWER_CHEF_EMPTY_HANDS_BACK,
+            ("empty", "down"): LOWER_CHEF_EMPTY_HANDS_FRONT,
+            ("dish", "up"): LOWER_CHEF_EMPTY_DISH_BACK,
+            ("dish", "down"): LOWER_CHEF_EMPTY_DISH_FRONT,
+            ("gazpacho", "up"): LOWER_CHEF_GAZPACHO_BACK,
+            ("gazpacho", "down"): LOWER_CHEF_GAZPACHO_FRONT,
+            ("tortilla", "up"): LOWER_CHEF_TORTILLA_BACK,
+            ("tortilla", "down"): LOWER_CHEF_TORTILLA_FRONT,
+            ("eggs_chorizo", "up"): LOWER_CHEF_EGGS_CHORIZO_BACK,
+            ("eggs_chorizo", "down"): LOWER_CHEF_EGGS_CHORIZO_FRONT,
+        },
+    }
+
+    INGREDIENT_SPRITES = {
+        "upper": UPPER_CHEF_INGREDIENT_SPRITES,
+        "lower": LOWER_CHEF_INGREDIENT_SPRITES,
+    }
 
     def __init__(self, x: int, y: int, pos: str, hand=None):
-        """Inicializa un chef en su posición, zona y estado de carga."""
+        pos = pos.lower()
+
+        if pos not in ("upper", "lower"):
+            raise ValueError("Position must be 'upper' or 'lower'")
+
         self.x = x
         self.y = y
-        self.acting = False
+        self._position = pos
+        self._hand = hand
         self._direction = "down"
-        self._hand = hand  # None o una instancia de Dish
 
-        positions = ("upper", "lower")
-        if not isinstance(pos, str):
-            raise TypeError("The position of the Chef must be a str")
-        if pos.lower() not in positions:
-            raise ValueError("The valid positions are " + str(positions))
-
-        self.__position = pos.lower()
+        self.clamp_position()
 
     @property
     def hand(self):
-        """Devuelve el objeto (normalmente un plato) que lleva el chef o None."""
         return self._hand
 
     @hand.setter
-    def hand(self, dish):
-        """Asigna un plato o None a la mano del chef."""
-        self._hand = dish
+    def hand(self, hand):
+        self._hand = hand
 
     @property
     def image(self):
+        state = self.visual_state()
+        direction = "up" if self._direction == "up" else "down"
 
-        # CHEF SUPERIOR
-        if self.__position == "upper":
+        ingredient_sprites = self.INGREDIENT_SPRITES[self._position]
+        ingredient_image = ingredient_sprites.get(state, {}).get(direction)
 
-            if self._hand is not None:
+        if ingredient_image is not None:
+            return ingredient_image
 
-                if self._direction == "up":
-                    return (0, 32, 16, 16, 16)
+        sprites = self.CHEF_SPRITES[self._position]
 
-                return (0, 32, 0, 16, 16)
+        if (state, direction) in sprites:
+            return sprites[(state, direction)]
 
-            else:
+        if state != "empty":
+            return sprites[("dish", direction)]
 
-                if self._direction == "up":
-                    return (0, 0, 16, 16, 16)
+        return sprites[("empty", direction)]
 
-                return (0, 0, 0, 16, 16)
-
-        # CHEF INFERIOR
-        else:
-
-            if self._hand is not None:
-
-                if self._direction == "up":
-                    return (0, 48, 16, 16, 16)
-
-                return (0, 48, 0, 16, 16)
-
-            else:
-
-                if self._direction == "up":
-                    return (0, 16, 16, 16, 16)
-
-                return (0, 16, 0, 16, 16)
-
-    def sprite_for_target(self, target_type: str | None) -> tuple:
-        """Devuelve un sprite especial si mira la pila de platos sin nada en mano."""
-        if self._hand is None and target_type == "plates":
-            return (0, 32, 0, 16, 16)
-        return self.image
-
-    def facing_cell(self) -> tuple[int, int]:
-        """Devuelve la columna y fila (0..11, 0..8) de la casilla que mira."""
-        center_x = self.x + TILE_SIZE // 2
-        center_y = self.y + TILE_SIZE // 2
-
-        col = center_x // TILE_SIZE
-        row = (center_y - BOARD_TOP_Y) // TILE_SIZE
+    def facing_cell(self):
+        center_x = self.x + self.TILE_SIZE // 2
+        center_y = self.y + self.TILE_SIZE // 2
+        col = center_x // self.TILE_SIZE
+        row = (center_y - self.BOARD_TOP_Y) // self.TILE_SIZE
 
         if self._direction == "left":
             col -= 1
@@ -93,89 +123,133 @@ class Chef:
         elif self._direction == "down":
             row += 1
 
-        return (col, row)
+        return col, row
 
-    def move(self, direction: str, board: "Board"):
-        """Mueve al chef un píxel en la dirección indicada dentro de su zona."""
-        directions = ("left", "right", "up", "down")
-        if not isinstance(direction, str):
-            raise TypeError("The direction must be a string")
-        if direction.lower() not in directions:
-            raise ValueError("The direction must be in " + str(directions))
+    def clamp_position(self, board_width=None):
+        if board_width is not None:
+            max_x = board_width - self.SPRITE_SIZE
+            self.x = max(0, min(max_x, self.x))
 
+        if self._position == "upper":
+            min_y, max_y = UPPER_CHEF_Y_LIMITS
+        else:
+            min_y, max_y = LOWER_CHEF_Y_LIMITS
+
+        self.y = max(min_y, min(max_y, self.y))
+
+    def move(self, direction: str, board):
         direction = direction.lower()
+        if direction not in ("left", "right", "up", "down"):
+            raise ValueError("Invalid direction")
+
         self._direction = direction
-        sprite_w = self.image[3]
-        sprite_h = self.image[4]
 
-        if direction == "right" and self.x + sprite_w < X_DIMENSION_OF_KITCHEN:
-            self.x += 1
-        elif direction == "left" and self.x > 0:
-            self.x -= 1
-        elif self.__position == "upper":
-            if direction == "up" and self.y > 48:
-                self.y -= 1
-            elif direction == "down" and self.y + sprite_h < 96:
-                self.y += 1
-        elif self.__position == "lower":
-            if direction == "up" and self.y > 112:
-                self.y -= 1
-            elif direction == "down" and self.y + sprite_h < 160:
-                self.y += 1
-
-    def act(self, board: "Board"):
-        col, row = self.facing_cell()
-
-        print(
-            "Chef:", self.__position,
-            "Facing:", col, row,
-            "Station:", getattr(board, "stations", {}).get((col, row))
+        min_y, max_y = (
+            UPPER_CHEF_Y_LIMITS
+            if self._position == "upper"
+            else LOWER_CHEF_Y_LIMITS
         )
 
-        print(
-            "Chef:",
-            self.__position,
-            "Facing:",
-            col,
-            row
-        )
+        next_x = self.x
+        next_y = self.y
 
-        """Interactúa con la casilla frente al chef según lo que lleve en mano."""
-        self.acting = not self.acting
-        col, row = self.facing_cell()
-        if not (0 <= col < 12 and 0 <= row < 9):
-            return
+        if direction == "left":
+            next_x -= 1
+        elif direction == "right":
+            next_x += 1
+        elif direction == "up":
+            next_y -= 1
+        else:
+            next_y += 1
 
-        station = getattr(board, "stations", {}).get((col, row))
-        if station is None:
-            return
+        # Keep the chef within the board and its assigned vertical lane.
+        next_x = max(0, min(board.width - self.SPRITE_SIZE, next_x))
+        next_y = max(min_y, min(max_y, next_y))
 
-        station_type = station.get("type")
+        # Reject the move if any part of the chef would overlap a counter row.
+        from constants import BLOCKED_CHEF_ROWS
 
-        # 1. Manos vacías -> sacar de pila de platos o recoger plato dejado
-        if self._hand is None:
-            if station_type == "plates":
-                self._hand = {"type": "dish", "ingredients": []}
-            elif station.get("dish") is not None:
-                self._hand = station["dish"]
-                station["dish"] = None
-            return
+        sprite_left = next_x
+        sprite_right = next_x + self.SPRITE_SIZE
+        sprite_top = next_y
+        sprite_bottom = next_y + self.SPRITE_SIZE
 
-        # 2. Llevando plato -> añadir ingrediente si mira un cajón
-        if station_type == "drawer":
+        for row in BLOCKED_CHEF_ROWS:
+            counter_top = self.BOARD_TOP_Y + row * self.TILE_SIZE
+            counter_bottom = counter_top + self.TILE_SIZE
 
-            item = station.get("item")
+            overlaps_vertically = (
+                    sprite_top < counter_bottom
+                    and sprite_bottom > counter_top
+            )
+            if not overlaps_vertically:
+                continue
 
-            if item is not None:
-                self._hand["ingredients"].append(item)
+            # These rows are blocked across the board's full width.
+            if sprite_left < board.width and sprite_right > 0:
+                return
 
-            print(self._hand)
+        self.x = next_x
+        self.y = next_y
 
-        # 3. Llevando plato -> dejarlo en superficie libre o casilla de traspaso
-        elif station_type in ("free_worktop", "pass"):
+    def visual_state(self):
+        if not isinstance(self._hand, dict):
+            return "empty"
 
-            if self._hand is not None:
+        if self._hand.get("type") != "dish":
+            return "empty"
 
-                if station.get("dish") is None:
-                    station["dish"] = self._hand
-                    self._hand = None
+        prepared = self._hand.get("prepared")
+
+        if prepared in ("gazpacho", "tortilla", "eggs_chorizo"):
+            return prepared
+
+        ingredients = self._hand.get("ingredients", [])
+
+        if not ingredients:
+            return "dish"
+
+        if len(ingredients) != 1:
+            return "dish"
+
+        item = ingredients[0]
+
+        if isinstance(item, dict):
+            name = item.get("name", "").lower()
+            chopped = item.get("chopped", False)
+            cooked = item.get("cooked", False)
+        else:
+            name = str(item).lower()
+            chopped = name.startswith("chopped ")
+            cooked = name.startswith("cooked ")
+
+            if chopped:
+                name = name.removeprefix("chopped ")
+            elif cooked:
+                name = name.removeprefix("cooked ")
+
+        if name in ("egg", "eggs"):
+            name = "eggs"
+
+        if name == "gazpacho":
+            return "gazpacho"
+
+        if name not in (
+            "tomato",
+            "potato",
+            "onion",
+            "chorizo",
+            "eggs",
+        ):
+            return "dish"
+
+        if cooked:
+            return name + "_cooked"
+
+        if chopped:
+            return name + "_chopped"
+
+        return name
+
+    def act(self, board):
+        ChefActions.act(self, board)

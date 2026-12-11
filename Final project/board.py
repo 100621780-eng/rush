@@ -1,158 +1,512 @@
 import random
+from typing import Any
+
 import pyxel
+
 from chef import Chef
+from constants import (
+    POS_CHOP_CHORIZO,
+    POS_CHOP_ONION,
+    POS_CHOP_POTATO,
+    POS_CHOP_TOMATO,
+    POS_PLATE,
+)
 from ingredients import Ingredient
 from recipe import Recipe
 
 
+EMPTY_PLATE_IMAGE = POS_PLATE
+TRANSPARENT_COLOR = 14
+
+CHOPPED_INGREDIENT_IMAGES = {
+    "tomato": POS_CHOP_TOMATO,
+    "onion": POS_CHOP_ONION,
+    "potato": POS_CHOP_POTATO,
+    "chorizo": POS_CHOP_CHORIZO,
+}
+
+PREPARED_DISH_IMAGES = {
+    "gazpacho": (1, 0, 48, 16, 16),
+    "tortilla": (1, 16, 48, 16, 16),
+    "eggs_chorizo": (1, 32, 48, 16, 16),
+}
+
+
 class Board:
-    """Representa el tablero principal y el bucle del juego en Pyxel."""
+    FPS = 30
+    SERVICE_SECONDS = 180
+    SERVICE_FRAMES = SERVICE_SECONDS * FPS
+    FIRST_ORDER_FRAMES = 3 * FPS
+    MAX_WAITING_ORDERS = 3
+
+    RECIPE_DATA = {
+        "gazpacho": {
+            "points": 10,
+            "penalty": 5,
+            "time_limit": 48 * FPS,
+        },
+        "tortilla": {
+            "points": 12,
+            "penalty": 6,
+            "time_limit": 60 * FPS,
+        },
+        "eggs_chorizo": {
+            "points": 12,
+            "penalty": 6,
+            "time_limit": 60 * FPS,
+        },
+    }
 
     def __init__(self):
-        """Inicializa los elementos del tablero y arranca la aplicación Pyxel."""
         self.width = 192
         self.height = 176
-        self.chef1 = Chef(self.width // 2, 64, "upper")
-        self.chef2 = Chef(self.width // 2, 128, "lower")
 
-        # En Board.__init__ (tras crear chef1 y chef2):
-        self.stations = {
-            # Fila superior (row 0)
+        self.chef1 = Chef(96, 64, "upper")
+        self.chef2 = Chef(96, 128, "lower")
+
+        self.stations: dict[tuple[int, int], dict[str, Any]] = {
             (0, 0): {"type": "drawer", "item": "onion"},
             (1, 0): {"type": "drawer", "item": "eggs"},
             (2, 0): {"type": "drawer", "item": "chorizo"},
+            (3, 0): {"type": "free_worktop", "dish": None},
             (4, 0): {"type": "chopping_board", "content": None},
-            (6, 0): {"type": "blender", "content": None},
-            # Fila inferior (row 8)
+            (5, 0): {"type": "free_worktop", "dish": None},
+            (6, 0): {"type": "blender", "content": []},
+            (7, 0): {"type": "free_worktop", "dish": None},
+            (11, 0): {"type": "delivery", "content": None},
+
             (0, 8): {"type": "drawer", "item": "tomato"},
             (1, 8): {"type": "drawer", "item": "potato"},
-            (5, 8): {"type": "chopping_board", "content": None},
-            (7, 8): {"type": "pan", "content": None},
-            (9, 8): {"type": "plates"},
-            # En Board.__init__, añade estas casillas a self.stations:
-            (3, 0): {"type": "free_worktop", "dish": None},
-            (5, 0): {"type": "free_worktop", "dish": None},
-            (7, 0): {"type": "free_worktop", "dish": None},
             (2, 8): {"type": "free_worktop", "dish": None},
             (3, 8): {"type": "free_worktop", "dish": None},
+            (5, 8): {"type": "chopping_board", "content": None},
             (6, 8): {"type": "free_worktop", "dish": None},
+            (7, 8): {"type": "pan", "content": []},
+            (9, 8): {"type": "plates", "dish": None},
+
+            (5, 4): {"type": "bin", "content": None},
             (1, 4): {"type": "pass", "dish": None},
             (3, 4): {"type": "pass", "dish": None},
             (7, 4): {"type": "pass", "dish": None},
             (10, 4): {"type": "pass", "dish": None},
         }
 
+        ingredient_names = (
+            "chorizo",
+            "potato",
+            "onion",
+            "tomato",
+            "eggs",
+        )
 
-        names = ("chorizo", "potato", "onion", "tomato", "eggs")
-        self.ingredients = [Ingredient(name) for name in names]
+        self.ingredients = [
+            Ingredient(name)
+            for name in ingredient_names
+        ]
 
         self.recipes = [
-            Recipe("Eggs with chorizo", ["Eggs", "Chorizo"], (0, 192, 32, 16, 16)),
-            Recipe("Gazpacho", ["Tomato", "Onion"], (0, 32, 32, 16, 16)),
-            Recipe("Omelette", ["Eggs", "Potato"], (0, 128, 48, 16, 16)),
+            Recipe(
+                "Gazpacho",
+                ["Tomato", "Onion"],
+                (0, 32, 32, 16, 16),
+            ),
+            Recipe(
+                "Spanish Omelette",
+                ["Eggs", "Potato", "Onion"],
+                (0, 128, 48, 16, 16),
+            ),
+            Recipe(
+                "Broken Eggs with Chorizo",
+                ["Eggs", "Chorizo", "Potato"],
+                (0, 192, 48, 16, 16),
+            ),
         ]
-        self.current_recipe = random.choice(self.recipes)
+
+        self.level = 1
+        self.score = 0
+        self.failures = 0
+        self.frames_elapsed = 0
+        self.service_frames_left = self.SERVICE_FRAMES
+        self.pending_orders: list[dict[str, Any]] = []
+        self.next_order_frame = self.FIRST_ORDER_FRAMES
+        self.orders_spawned = 0
+        self.orders_this_level = 4
+        self.order_spacing = (
+            self.SERVICE_FRAMES - self.FIRST_ORDER_FRAMES
+        ) // 3
+        self.game_over = False
 
         pyxel.init(
             self.width,
             self.height,
-            title="Pyxel game demo",
+            title="Service Rush",
             display_scale=4,
         )
         pyxel.load("game1.pyxres")
         pyxel.run(self.update, self.draw)
 
-    @property
-    def width(self) -> int:
-        """Devuelve el ancho de la pantalla."""
-        return self.__width
+    def reset_stations(self):
+        for station in self.stations.values():
+            station["dish"] = None
+            station_type = station.get("type")
 
-    @width.setter
-    def width(self, width: int):
-        if not isinstance(width, int):
-            raise TypeError("The width must be an integer")
-        if width < 1:
-            raise ValueError("The width must be a positive integer")
-        self.__width = width
+            if station_type in ("blender", "pan"):
+                station["content"] = []
 
-    @property
-    def height(self) -> int:
-        """Devuelve el alto de la pantalla."""
-        return self.__height
+            elif station_type in ("chopping_board", "bin"):
+                station["content"] = None
 
-    @height.setter
-    def height(self, height: int):
-        if not isinstance(height, int):
-            raise TypeError("The height must be an integer")
-        if height < 1:
-            raise ValueError("The height must be a positive integer")
-        self.__height = height
+    def start_level(self):
+        self.level += 1
+        self.frames_elapsed = 0
+        self.service_frames_left = self.SERVICE_FRAMES
+        self.pending_orders = []
+        self.next_order_frame = self.FIRST_ORDER_FRAMES
+        self.orders_spawned = 0
+        self.orders_this_level = self.level + 3
+        self.order_spacing = (
+            self.SERVICE_FRAMES - self.FIRST_ORDER_FRAMES
+        ) // max(1, self.orders_this_level - 1)
+
+        self.chef1.hand = None
+        self.chef2.hand = None
+
+        self.chef1.x = 96
+        self.chef1.y = 64
+        self.chef2.x = 96
+        self.chef2.y = 128
+
+        self.chef1.clamp_position(self.width)
+        self.chef2.clamp_position(self.width)
+        self.reset_stations()
+
+    def spawn_order(self):
+        recipe_name = random.choice(
+            ("gazpacho", "tortilla", "eggs_chorizo")
+        )
+
+        self.pending_orders.append({
+            "recipe": recipe_name,
+            "frames_left": self.RECIPE_DATA[recipe_name]["time_limit"],
+        })
+        self.orders_spawned += 1
+
+    def lose_order(self, order: dict[str, Any]):
+        if order not in self.pending_orders:
+            return
+
+        recipe_name = order["recipe"]
+
+        if not isinstance(recipe_name, str):
+            return
+
+        recipe_data = self.RECIPE_DATA[recipe_name]
+        self.pending_orders.remove(order)
+        self.score = max(0, self.score - recipe_data["penalty"])
+        self.failures += 1
+
+    def deliver(self, dish: dict[str, Any] | None):
+        if dish is None:
+            self.failures += 1
+            return
+
+        prepared = dish.get("prepared")
+
+        if not isinstance(prepared, str):
+            self.failures += 1
+            return
+
+        for order in self.pending_orders[:]:
+            if order["recipe"] == prepared:
+                self.pending_orders.remove(order)
+                self.score += self.RECIPE_DATA[prepared]["points"]
+                return
+
+        self.failures += 1
+
+    def update_game_state(self):
+        if self.game_over:
+            return
+
+        self.frames_elapsed += 1
+        self.service_frames_left -= 1
+
+        if (
+            self.orders_spawned < self.orders_this_level
+            and self.frames_elapsed >= self.next_order_frame
+            and len(self.pending_orders) < self.MAX_WAITING_ORDERS
+        ):
+            self.spawn_order()
+            self.next_order_frame += self.order_spacing
+
+        for order in self.pending_orders[:]:
+            order["frames_left"] -= 1
+
+            if order["frames_left"] <= 0:
+                self.lose_order(order)
+
+        if self.failures >= 3:
+            self.game_over = True
+            return
+
+        if self.service_frames_left <= 0:
+            self.start_level()
 
     def update(self):
-        """Actualiza el estado del juego en cada fotograma."""
-        if pyxel.btn(pyxel.KEY_Q):
+        if pyxel.btnp(pyxel.KEY_Q):
             pyxel.quit()
 
-        if pyxel.btn(pyxel.KEY_LEFT):
-            self.chef1.move("left", self)
-        if pyxel.btn(pyxel.KEY_RIGHT):
-            self.chef1.move("right", self)
-        if pyxel.btn(pyxel.KEY_UP):
-            self.chef1.move("up", self)
-        if pyxel.btn(pyxel.KEY_DOWN):
-            self.chef1.move("down", self)
-        if pyxel.btnp(pyxel.KEY_RSHIFT):
-            self.chef1.act(self)
+        self.update_game_state()
+
+        if self.game_over:
+            return
 
         if pyxel.btn(pyxel.KEY_A):
-            self.chef2.move("left", self)
+            self.chef1.move("left", self)
         if pyxel.btn(pyxel.KEY_D):
-            self.chef2.move("right", self)
+            self.chef1.move("right", self)
         if pyxel.btn(pyxel.KEY_W):
-            self.chef2.move("up", self)
+            self.chef1.move("up", self)
         if pyxel.btn(pyxel.KEY_S):
-            self.chef2.move("down", self)
+            self.chef1.move("down", self)
         if pyxel.btnp(pyxel.KEY_LSHIFT):
+            self.chef1.act(self)
+
+        if pyxel.btn(pyxel.KEY_LEFT):
+            self.chef2.move("left", self)
+        if pyxel.btn(pyxel.KEY_RIGHT):
+            self.chef2.move("right", self)
+        if pyxel.btn(pyxel.KEY_UP):
+            self.chef2.move("up", self)
+        if pyxel.btn(pyxel.KEY_DOWN):
+            self.chef2.move("down", self)
+        if pyxel.btnp(pyxel.KEY_RSHIFT):
             self.chef2.act(self)
 
+    def find_ingredient(
+        self,
+        name: str | None,
+    ) -> Ingredient | None:
+        if name is None:
+            return None
+
+        normalized_name = name.lower()
+
+        if normalized_name in ("egg", "eggs"):
+            normalized_name = "eggs"
+
+        for ingredient in self.ingredients:
+            if ingredient.name.lower() == normalized_name:
+                return ingredient
+
+        return None
+
+    def draw_drawer_ingredients(self):
+        for (station_col, station_row), station in self.stations.items():
+            if station.get("type") != "drawer":
+                continue
+
+            item_name = station.get("item")
+
+            if not isinstance(item_name, str):
+                continue
+
+            ingredient = self.find_ingredient(item_name)
+
+            if ingredient is None:
+                continue
+
+            px = station_col * 16
+            py = 32 + station_row * 16
+
+            pyxel.blt(
+                px,
+                py,
+                *ingredient.image,
+                colkey=TRANSPARENT_COLOR,
+            )
+
+    def draw_station_dishes(self):
+        for (station_col, station_row), station in self.stations.items():
+            dish_value = station.get("dish")
+
+            if not isinstance(dish_value, dict):
+                continue
+
+            dish_x = station_col * 16
+            dish_y = 32 + station_row * 16
+            contents = dish_value.get("ingredients")
+
+            if not isinstance(contents, list) or len(contents) == 0:
+                pyxel.blt(
+                    dish_x,
+                    dish_y,
+                    *EMPTY_PLATE_IMAGE,
+                    colkey=0,
+                )
+                continue
+
+            prepared_name = dish_value.get("prepared")
+
+            if isinstance(prepared_name, str):
+                prepared_sprite = PREPARED_DISH_IMAGES.get(prepared_name)
+
+                if prepared_sprite is not None:
+                    pyxel.blt(
+                        dish_x,
+                        dish_y,
+                        *prepared_sprite,
+                        colkey=TRANSPARENT_COLOR,
+                    )
+                    continue
+
+            first_content = contents[0]
+
+            if isinstance(first_content, dict):
+                raw_name = first_content.get("name")
+
+                if raw_name is None:
+                    continue
+
+                name = str(raw_name).lower()
+                chopped = bool(
+                    first_content.get("chopped", False)
+                )
+            elif isinstance(first_content, str):
+                name = first_content.lower()
+                chopped = name.startswith("chopped ")
+            else:
+                continue
+
+            name = name.removeprefix("chopped ")
+            name = name.removeprefix("cooked ")
+
+            if name in ("egg", "eggs"):
+                name = "eggs"
+
+            ingredient_sprite = None
+
+            if chopped:
+                ingredient_sprite = CHOPPED_INGREDIENT_IMAGES.get(name)
+
+            if ingredient_sprite is None:
+                ingredient = self.find_ingredient(name)
+
+                if ingredient is not None:
+                    ingredient_sprite = ingredient.image
+
+            if ingredient_sprite is not None:
+                pyxel.blt(
+                    dish_x,
+                    dish_y,
+                    *ingredient_sprite,
+                    colkey=TRANSPARENT_COLOR,
+                )
+
+    def draw_order(
+        self,
+        order: dict[str, Any],
+        x: int,
+        y: int,
+    ):
+        recipe_name = order["recipe"]
+
+        if not isinstance(recipe_name, str):
+            return
+
+        recipe_sprite = None
+        ingredient_names: list[str] = []
+
+        if recipe_name == "gazpacho":
+            recipe_sprite = (0, 32, 32, 16, 16)
+            ingredient_names = ["Tomato", "Onion"]
+
+        elif recipe_name == "tortilla":
+            recipe_sprite = (0, 128, 48, 16, 16)
+            ingredient_names = ["Eggs", "Potato", "Onion"]
+
+        elif recipe_name == "eggs_chorizo":
+            recipe_sprite = (0, 192, 48, 16, 16)
+            ingredient_names = ["Eggs", "Chorizo", "Potato"]
+
+        if recipe_sprite is not None:
+            pyxel.blt(
+                x,
+                y,
+                *recipe_sprite,
+                colkey=TRANSPARENT_COLOR,
+            )
+
+            icon_x = x + 18
+
+            for ingredient_name in ingredient_names:
+                ingredient = self.find_ingredient(ingredient_name)
+
+                if ingredient is not None:
+                    pyxel.blt(
+                        icon_x,
+                        y,
+                        *ingredient.image,
+                        colkey=TRANSPARENT_COLOR,
+                    )
+                    icon_x += 16
+
+        frames_left = order["frames_left"]
+
+        if isinstance(frames_left, int):
+            seconds_left = frames_left // self.FPS
+            pyxel.text(x, y + 17, str(seconds_left), 7)
 
     def draw(self):
-        """Dibuja los elementos del tablero y los personajes en pantalla."""
-        pyxel.blt(0, 0, 2, 0, 0, 256, 192, 14)
+        pyxel.blt(
+            0,
+            0,
+            2,
+            0,
+            0,
+            self.width,
+            self.height,
+            TRANSPARENT_COLOR,
+        )
 
-        pyxel.blt(self.chef1.x, self.chef1.y, *self.chef1.image, colkey=14)
+        self.draw_drawer_ingredients()
+        self.draw_station_dishes()
 
-        pyxel.blt(self.chef2.x, self.chef2.y, *self.chef2.image, colkey=14)
+        pyxel.blt(
+            self.chef1.x,
+            self.chef1.y,
+            *self.chef1.image,
+            colkey=TRANSPARENT_COLOR,
+        )
+
+        pyxel.blt(
+            self.chef2.x,
+            self.chef2.y,
+            *self.chef2.image,
+            colkey=TRANSPARENT_COLOR,
+        )
+
+        ticket_x = 2
+
+        for order in self.pending_orders[:3]:
+            self.draw_order(order, ticket_x, 8)
+            ticket_x += 62
+
+        pyxel.text(145, 1, f"Score {self.score}", 7)
+        pyxel.text(145, 9, f"Fails {self.failures}/3", 7)
+        pyxel.text(
+            145,
+            17,
+            f"Time {max(0, self.service_frames_left // self.FPS)}",
+            7,
+        )
+        pyxel.text(2, 1, f"Level {self.level}", 7)
+
+        if self.game_over:
+            pyxel.rect(45, 72, 102, 32, 0)
+            pyxel.text(71, 84, "GAME OVER", 7)
+            pyxel.text(67, 94, f"SCORE {self.score}", 7)
 
 
-        pyxel.text(10, 1, f"({self.chef1.x}, {self.chef1.y})", 7)
-        pyxel.text(10, 10, f"({self.chef2.x}, {self.chef2.y})", 7)
-
-        pyxel.blt(32, 32, *self.ingredients[0].image, colkey=14)
-        pyxel.blt(16, 160, *self.ingredients[1].image, colkey=14)
-        pyxel.blt(0, 32, *self.ingredients[2].image, colkey=14)
-        pyxel.blt(0, 160, *self.ingredients[3].image, colkey=14)
-        pyxel.blt(16, 32, *self.ingredients[4].image, colkey=14)
-
-        pyxel.text(70, 0, self.current_recipe.name, 7)
-        pyxel.blt(70, 8, *self.current_recipe.image, colkey=14)
-
-        x_recipe = 90
-        y_recipe = 8
-        for ingredient_name in self.current_recipe.ingredients:
-            for ingredient in self.ingredients:
-                if ingredient.name.lower() == ingredient_name.lower():
-                    pyxel.blt(x_recipe, y_recipe, *ingredient.image, colkey=14)
-                    x_recipe += 20
-
-
-
-# Dibujar platos dejados en estaciones (free_worktop, pass, etc.)
-        for (col, row), station in self.stations.items():
-            if station.get("dish") is not None:
-                px = col * 16
-                py = 32 + row * 16
-                # Si tienes un sprite de plato vacío en pyxres, usa pyxel.blt(px, py, ...)
-                # Como prueba visual rápida, dibuja un marco/texto en la casilla:
-                pyxel.rectb(px + 2, py + 2, 12, 12, 7)
-                pyxel.text(px + 2, py + 5, "P", 10)
+if __name__ == "__main__":
+    Board()
