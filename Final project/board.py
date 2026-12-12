@@ -143,6 +143,7 @@ class Board:
             display_scale=4,
         )
         pyxel.load("game1.pyxres")
+        pyxel.playm(0, loop=True)
         pyxel.run(self.update, self.draw)
 
     def reset_stations(self):
@@ -204,25 +205,30 @@ class Board:
         self.pending_orders.remove(order)
         self.score = max(0, self.score - recipe_data["penalty"])
         self.failures += 1
+        pyxel.play(3, 5)
 
     def deliver(self, dish: dict[str, Any] | None):
         if dish is None:
             self.failures += 1
+            pyxel.play(3, 5)
             return
 
         prepared = dish.get("prepared")
 
         if not isinstance(prepared, str):
             self.failures += 1
+            pyxel.play(3, 5)
             return
 
         for order in self.pending_orders[:]:
             if order["recipe"] == prepared:
                 self.pending_orders.remove(order)
                 self.score += self.RECIPE_DATA[prepared]["points"]
+                pyxel.play(3, 4)
                 return
 
         self.failures += 1
+        pyxel.play(3, 5)
 
     def update_game_state(self):
         if self.game_over:
@@ -247,6 +253,7 @@ class Board:
 
         if self.failures >= 3:
             self.game_over = True
+            pyxel.stop()
             return
 
         if self.service_frames_left <= 0:
